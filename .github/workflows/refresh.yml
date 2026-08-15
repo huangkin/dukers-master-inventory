@@ -1,0 +1,81 @@
+# Rebuild the Dukers Master Inventory site from Odoo every 15 minutes and
+# publish it to this repo's GitHub Pages.
+#
+# The build code lives in the PRIVATE repo huangkin/dukers-inventory-recon;
+# this workflow checks it out read-only via a deploy key. Required secrets
+# (Settings -> Secrets and variables -> Actions):
+#   CHECKOUT_KEY  read-only deploy key for the private repo (set up already)
+#   ODOO_URL / ODOO_DB / ODOO_USERNAME / ODOO_API_KEY
+# Until all secrets are present, runs no-op harmlessly (green, nothing deployed).
+name: Refresh from Odoo
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CONFIGURED: ${{ secrets.ODOO_URL != '' && secrets.CHECKOUT_KEY != '' }}
+    outputs:
+      ok: ${{ steps.cfg.outputs.ok }}
+    steps:
+      - name: Check configuration
+        id: cfg
+        run: |
+          echo "ok=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [ "$CONFIGURED" != "true" ]; then
+            echo "::notice::Secrets not configured yet -- skipping refresh."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ok == 'true'
+        with:
+          repository: huangkin/dukers-inventory-recon
+          ssh-key: ${{ secrets.CHECKOUT_KEY }}
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+
+      # stdlib only (xmlrpc, csv, json, html) -- no pip install needed.
+      # run_site.py exits non-zero unless its independent audit prints
+      # AUDIT PASSED, so a bad build never reaches Pages.
+      - name: Pull Odoo, build and audit the site
+        if: steps.cfg.outputs.ok == 'true'
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_USERNAME: ${{ secrets.ODOO_USERNAME }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+        run: python automation/run_site.py
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.cfg.outputs.ok == 'true'
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
