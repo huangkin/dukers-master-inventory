@@ -27,16 +27,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      CONFIGURED: ${{ secrets.ODOO_URL != '' && secrets.CHECKOUT_KEY != '' }}
     outputs:
       ok: ${{ steps.cfg.outputs.ok }}
     steps:
       - name: Check configuration
         id: cfg
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          CHECKOUT_KEY: ${{ secrets.CHECKOUT_KEY }}
         run: |
-          echo "ok=$CONFIGURED" >> "$GITHUB_OUTPUT"
-          if [ "$CONFIGURED" != "true" ]; then
+          if [ -n "$ODOO_URL" ] && [ -n "$CHECKOUT_KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Secrets not configured yet -- skipping refresh."
           fi
 
