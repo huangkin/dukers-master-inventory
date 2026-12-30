@@ -17,6 +17,7 @@ on:
 permissions:
   contents: read
   pages: write
+  actions: write   # only for the keepalive step below
   id-token: write
 
 concurrency:
@@ -30,6 +31,17 @@ jobs:
     outputs:
       ok: ${{ steps.cfg.outputs.ok }}
     steps:
+      # GitHub disables scheduled workflows in a public repo after 60 days
+      # without a commit (this repo never commits -- it deploys an artifact),
+      # which silently stopped the site on 2026-10-16 and 2026-12-25.
+      # Re-enabling the workflow through the API on every run restarts that
+      # 60-day clock, so it never runs out.
+      - name: Keep this scheduled workflow enabled
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/refresh.yml/enable"
+
       - name: Check configuration
         id: cfg
         env:
